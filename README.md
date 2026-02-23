@@ -10,8 +10,8 @@ Current MVP features:
 - AI Copilot revision passes (hook, stress-test, tighten voice)
 - Version Timeline with snapshot restore
 - Publish Packager outputs for tweet, thread, and newsletter format
-- Provider dropdown scaffold (`OpenAI`, `Anthropic`, `Gemini`, `xAI`, `Groq`, `Custom`)
-- Mock Copilot backend route at `POST /api/copilot` (provider-aware fake responses)
+- Provider + model dropdowns (`OpenAI`, `Anthropic`, `Gemini`, `xAI`, `Groq`, `Custom`)
+- Adapter-routed mock Copilot backend at `POST /api/copilot`
 - Local browser persistence (`localStorage`)
 
 ## Getting Started
@@ -29,8 +29,8 @@ Main files:
 - `app/page.tsx` UI + client state
 - `app/api/copilot/route.ts` mock backend API route
 - `app/globals.css` visual system (colors, panels, typography, motion)
-- `lib/ai/providers.ts` provider list and lookup helper
-- `lib/ai/mock-copilot.ts` provider-aware mock revision logic
+- `lib/ai/providers.ts` provider/model catalog + helper lookups
+- `lib/ai/mock-copilot.ts` provider adapter registry and mock revision logic
 
 ## Build
 

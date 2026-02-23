@@ -1,8 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import type { CopilotMode } from "@/lib/ai/mock-copilot";
-import { PROVIDER_OPTIONS, providerLabel } from "@/lib/ai/providers";
+import type { CopilotMode, CopilotResponse } from "@/lib/ai/mock-copilot";
+import {
+  PROVIDER_OPTIONS,
+  defaultModelId,
+  isValidModelForProvider,
+  modelLabel,
+  modelsForProvider,
+  providerById,
+  providerLabel,
+  providerMode,
+} from "@/lib/ai/providers";
 
 type IdeaKind = "Tweet" | "Long Post" | "Short Story";
 
@@ -29,6 +38,7 @@ interface LogEntry {
 
 interface StudioState {
   providerId: string;
+  modelId: string;
   activeIdeaId: string | null;
   ideas: Idea[];
   draftTitle: string;
@@ -44,16 +54,11 @@ interface StudioState {
   transparencyLog: LogEntry[];
 }
 
-interface CopilotApiResponse {
-  revised: string;
-  note: string;
-  isMock: boolean;
-}
-
 const STORAGE_KEY = "writer-studio-v1";
 
 const INITIAL_STATE: StudioState = {
   providerId: "openai",
+  modelId: defaultModelId("openai"),
   activeIdeaId: null,
   ideas: [
     {
@@ -177,9 +182,21 @@ export default function Home() {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<StudioState>;
+        const hydratedProviderId =
+          typeof parsed.providerId === "string" && providerById(parsed.providerId)
+            ? parsed.providerId
+            : INITIAL_STATE.providerId;
+        const hydratedModelId =
+          typeof parsed.modelId === "string" &&
+          isValidModelForProvider(hydratedProviderId, parsed.modelId)
+            ? parsed.modelId
+            : defaultModelId(hydratedProviderId);
+
         setState((previous) => ({
           ...previous,
           ...parsed,
+          providerId: hydratedProviderId,
+          modelId: hydratedModelId,
           ideas: parsed.ideas?.length ? parsed.ideas : previous.ideas,
         }));
       }
@@ -208,6 +225,21 @@ export default function Home() {
       state.snapshots.find((snapshot) => snapshot.id === state.selectedSnapshotId) ??
       null,
     [state.selectedSnapshotId, state.snapshots]
+  );
+
+  const selectedProvider = useMemo(
+    () => providerById(state.providerId),
+    [state.providerId]
+  );
+
+  const availableModels = useMemo(
+    () => modelsForProvider(state.providerId),
+    [state.providerId]
+  );
+
+  const adapterMode = useMemo(
+    () => providerMode(state.providerId),
+    [state.providerId]
   );
 
   const wordCount = useMemo(() => {
@@ -295,6 +327,7 @@ export default function Home() {
         },
         body: JSON.stringify({
           providerId: state.providerId,
+          modelId: state.modelId,
           mode: state.copilotMode,
           prompt: state.copilotPrompt,
           title: state.draftTitle,
@@ -307,7 +340,7 @@ export default function Home() {
         throw new Error("Copilot request failed.");
       }
 
-      const payload = (await response.json()) as CopilotApiResponse;
+      const payload = (await response.json()) as CopilotResponse;
       setState((previous) => ({
         ...previous,
         draftContent: payload.revised,
@@ -316,9 +349,7 @@ export default function Home() {
 
       const modeLabel = payload.isMock ? "mock" : "live";
       pushLog(
-        `${state.copilotMode} pass ran (${modeLabel}) with ${providerLabel(
-          state.providerId
-        )}.`
+        `${state.copilotMode} pass ran (${modeLabel}) with ${payload.providerLabel} / ${payload.modelLabel}.`
       );
     } catch {
       setState((previous) => ({
@@ -326,7 +357,12 @@ export default function Home() {
         copilotOutput:
           "Copilot request failed. The mock API route may be unavailable.",
       }));
-      pushLog(`Copilot call failed for ${providerLabel(state.providerId)}.`);
+      pushLog(
+        `Copilot call failed for ${providerLabel(state.providerId)} / ${modelLabel(
+          state.providerId,
+          state.modelId
+        )}.`
+      );
     } finally {
       setCopilotBusy(false);
     }
@@ -516,28 +552,61 @@ export default function Home() {
         <aside className="panel enter-rise p-4 md:p-5">
           <h2 className="section-title">AI Copilot</h2>
           <p className="mt-1 text-xs leading-5 text-[var(--ink-muted)]">
-            Mock backend mode is active. Provider selection is wired through an API
-            route now, and real provider adapters can be swapped in later.
+            Provider and model routing are wired through adapter interfaces. All
+            providers are mocked right now and can be replaced with live adapters.
           </p>
-          <div className="mt-2">
-            <span className="chip">Mock API active</span>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <span className="chip">
+              {adapterMode === "mock" ? "Mock adapter active" : "Live adapter active"}
+            </span>
+            <span className="chip">
+              {providerLabel(state.providerId)} /{" "}
+              {modelLabel(state.providerId, state.modelId)}
+            </span>
           </div>
+          {selectedProvider ? (
+            <p className="mt-2 text-xs leading-5 text-[var(--ink-muted)]">
+              {selectedProvider.description}
+            </p>
+          ) : null}
 
           <div className="mt-3 space-y-2">
             <label className="kicker">Provider</label>
             <select
               className="select text-sm"
               value={state.providerId}
-              onChange={(event) =>
+              onChange={(event) => {
+                const nextProviderId = event.target.value;
                 setState((previous) => ({
                   ...previous,
-                  providerId: event.target.value,
-                }))
-              }
+                  providerId: nextProviderId,
+                  modelId: defaultModelId(nextProviderId),
+                }));
+              }}
             >
               {PROVIDER_OPTIONS.map((provider) => (
                 <option key={provider.id} value={provider.id}>
                   {provider.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="mt-3 space-y-2">
+            <label className="kicker">Model</label>
+            <select
+              className="select text-sm"
+              value={state.modelId}
+              onChange={(event) =>
+                setState((previous) => ({
+                  ...previous,
+                  modelId: event.target.value,
+                }))
+              }
+            >
+              {availableModels.map((model) => (
+                <option key={model.id} value={model.id}>
+                  {model.label}
                 </option>
               ))}
             </select>

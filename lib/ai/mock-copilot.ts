@@ -1,9 +1,17 @@
-import { providerLabel } from "@/lib/ai/providers";
+import {
+  PROVIDER_OPTIONS,
+  modelLabel,
+  providerById,
+  providerLabel,
+  providerMode,
+  type ProviderOption,
+} from "@/lib/ai/providers";
 
 export type CopilotMode = "Strengthen Hook" | "Stress-Test Idea" | "Tighten Voice";
 
-export interface MockCopilotRequest {
+export interface CopilotRequest {
   providerId: string;
+  modelId: string;
   mode: CopilotMode;
   prompt: string;
   title: string;
@@ -11,9 +19,19 @@ export interface MockCopilotRequest {
   styleGuardrails: string;
 }
 
-export interface MockCopilotResponse {
+export interface CopilotResponse {
   revised: string;
   note: string;
+  providerId: string;
+  providerLabel: string;
+  modelId: string;
+  modelLabel: string;
+  isMock: boolean;
+}
+
+interface CopilotAdapter {
+  providerId: string;
+  run: (input: CopilotRequest) => CopilotResponse;
 }
 
 function summarize(value: string, maxLength = 180): string {
@@ -35,11 +53,14 @@ function firstNonEmptyLine(value: string): string {
 function providerHook(providerId: string): string {
   const hooks: Record<string, string> = {
     openai: "What if your real writing bottleneck is workflow, not ideas?",
-    anthropic: "Most unfinished drafts are not failures of thought, but failures of process.",
-    google: "I had no shortage of ideas; I had a system problem I could finally measure.",
+    anthropic:
+      "Most unfinished drafts are not failures of thought, but failures of process.",
+    google:
+      "I had no shortage of ideas; I had a system problem I could finally measure.",
     xai: "Hot take: the blank page was never my problem. My workflow was.",
     groq: "Fast truth: I wasn't blocked by ideas, I was blocked by friction.",
-    custom: "I stopped waiting for perfect conditions and built a repeatable writing loop.",
+    custom:
+      "I stopped waiting for perfect conditions and built a repeatable writing loop.",
   };
 
   return hooks[providerId] ?? hooks.custom;
@@ -64,13 +85,15 @@ function providerStress(providerId: string): string {
   return lines[providerId] ?? lines.custom;
 }
 
-export function runMockCopilot(input: MockCopilotRequest): MockCopilotResponse {
+function runMockTransform(input: CopilotRequest): { revised: string; note: string } {
   const cleaned = input.content.trim();
   const opening = firstNonEmptyLine(cleaned);
 
   if (input.mode === "Strengthen Hook") {
     const revised = `${providerHook(input.providerId)}\n\n${cleaned}`;
-    const note = `[Mock ${providerLabel(input.providerId)}] Hook strengthened while preserving your original opener: "${summarize(
+    const note = `[Mock ${providerLabel(
+      input.providerId
+    )}] Hook strengthened while preserving your opener: "${summarize(
       opening,
       90
     )}"`;
@@ -81,7 +104,7 @@ export function runMockCopilot(input: MockCopilotRequest): MockCopilotResponse {
     const revised = `${cleaned}\n\n${providerStress(input.providerId)}`;
     const note = `[Mock ${providerLabel(
       input.providerId
-    )}] Added a targeted counterargument section to pre-handle likely criticism.`;
+    )}] Added a targeted counterargument section to pre-handle criticism.`;
     return { revised, note };
   }
 
@@ -93,10 +116,55 @@ export function runMockCopilot(input: MockCopilotRequest): MockCopilotResponse {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
-  const guardrails = summarize(input.styleGuardrails || input.prompt || input.title, 70);
+  const guardrails = summarize(
+    input.styleGuardrails || input.prompt || input.title,
+    70
+  );
   const note = `[Mock ${providerLabel(
     input.providerId
   )}] Tightened filler words and spacing with guardrails: "${guardrails}"`;
 
   return { revised: tightened, note };
+}
+
+function createMockAdapter(provider: ProviderOption): CopilotAdapter {
+  return {
+    providerId: provider.id,
+    run: (input: CopilotRequest) => {
+      const output = runMockTransform(input);
+      return {
+        ...output,
+        providerId: provider.id,
+        providerLabel: provider.label,
+        modelId: input.modelId,
+        modelLabel: modelLabel(provider.id, input.modelId),
+        isMock: providerMode(provider.id) === "mock",
+      };
+    },
+  };
+}
+
+const ADAPTERS = Object.fromEntries(
+  PROVIDER_OPTIONS.map((provider) => [provider.id, createMockAdapter(provider)])
+) as Record<string, CopilotAdapter>;
+
+export function hasCopilotAdapter(providerId: string): boolean {
+  return Boolean(ADAPTERS[providerId]);
+}
+
+export function resolveCopilotAdapter(providerId: string): CopilotAdapter {
+  const provider = providerById(providerId);
+  if (provider && ADAPTERS[provider.id]) {
+    return ADAPTERS[provider.id];
+  }
+
+  return ADAPTERS.custom;
+}
+
+export function runMockCopilot(input: CopilotRequest): CopilotResponse {
+  const adapter = resolveCopilotAdapter(input.providerId);
+  return adapter.run({
+    ...input,
+    providerId: adapter.providerId,
+  });
 }
