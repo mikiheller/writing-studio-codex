@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import type { CopilotMode } from "@/lib/ai/mock-copilot";
 import { PROVIDER_OPTIONS, providerLabel } from "@/lib/ai/providers";
 
 type IdeaKind = "Tweet" | "Long Post" | "Short Story";
-type CopilotMode = "Strengthen Hook" | "Stress-Test Idea" | "Tighten Voice";
 
 interface Idea {
   id: string;
@@ -42,6 +42,12 @@ interface StudioState {
   snapshots: Snapshot[];
   selectedSnapshotId: string | null;
   transparencyLog: LogEntry[];
+}
+
+interface CopilotApiResponse {
+  revised: string;
+  note: string;
+  isMock: boolean;
 }
 
 const STORAGE_KEY = "writer-studio-v1";
@@ -157,47 +163,6 @@ function buildNewsletterFormat(title: string, content: string): string {
   return `Title: ${title}\n\nDeck: A transparent look at building a repeatable writing system with AI support.\n\nLead: ${firstParagraph}\n\nBody:\n${content}`;
 }
 
-function runCopilotPass(
-  content: string,
-  mode: CopilotMode,
-  prompt: string,
-  title: string
-): { revised: string; note: string } {
-  const cleaned = content.trim();
-  const opening = firstNonEmptyLine(cleaned);
-
-  if (mode === "Strengthen Hook") {
-    const hook = `What if the real writing blocker is not talent, but friction?`;
-    const revised = `${hook}\n\n${cleaned}`;
-    const note = `Inserted a sharper lead-in and preserved your original opening: "${summarize(
-      opening,
-      90
-    )}"`;
-    return { revised, note };
-  }
-
-  if (mode === "Stress-Test Idea") {
-    const stressSection = `\n\nCounterpoint to address directly:\nA critic could say this is just outsourcing originality. My response: the argument still has to survive human editing, fact-checking, and accountability.`;
-    const revised = `${cleaned}${stressSection}`;
-    const note = `Added a counterargument block to strengthen credibility before readers raise it.`;
-    return { revised, note };
-  }
-
-  const tightened = cleaned
-    .replace(/\bvery\b/gi, "")
-    .replace(/\breally\b/gi, "")
-    .replace(/\bjust\b/gi, "")
-    .replace(/\s{2,}/g, " ")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-
-  const note = `Tightened filler words and spacing while keeping voice intent from your prompt: "${summarize(
-    prompt || title,
-    70
-  )}"`;
-  return { revised: tightened, note };
-}
-
 export default function Home() {
   const [state, setState] = useState<StudioState>(INITIAL_STATE);
   const [hydrated, setHydrated] = useState(false);
@@ -205,6 +170,7 @@ export default function Home() {
   const [newIdeaNotes, setNewIdeaNotes] = useState("");
   const [newIdeaKind, setNewIdeaKind] = useState<IdeaKind>("Long Post");
   const [copiedLabel, setCopiedLabel] = useState("");
+  const [copilotBusy, setCopilotBusy] = useState(false);
 
   useEffect(() => {
     try {
@@ -314,22 +280,56 @@ export default function Home() {
     pushLog(`Loaded idea into draft studio: "${idea.title}"`);
   };
 
-  const handleCopilotPass = () => {
-    const { revised, note } = runCopilotPass(
-      state.draftContent,
-      state.copilotMode,
-      state.copilotPrompt,
-      state.draftTitle
-    );
+  const handleCopilotPass = async () => {
+    if (copilotBusy) {
+      return;
+    }
 
-    setState((previous) => ({
-      ...previous,
-      draftContent: revised,
-      copilotOutput: note,
-    }));
-    pushLog(
-      `${state.copilotMode} pass ran on draft with ${providerLabel(state.providerId)}.`
-    );
+    setCopilotBusy(true);
+
+    try {
+      const response = await fetch("/api/copilot", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          providerId: state.providerId,
+          mode: state.copilotMode,
+          prompt: state.copilotPrompt,
+          title: state.draftTitle,
+          content: state.draftContent,
+          styleGuardrails: state.styleGuardrails,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Copilot request failed.");
+      }
+
+      const payload = (await response.json()) as CopilotApiResponse;
+      setState((previous) => ({
+        ...previous,
+        draftContent: payload.revised,
+        copilotOutput: payload.note,
+      }));
+
+      const modeLabel = payload.isMock ? "mock" : "live";
+      pushLog(
+        `${state.copilotMode} pass ran (${modeLabel}) with ${providerLabel(
+          state.providerId
+        )}.`
+      );
+    } catch {
+      setState((previous) => ({
+        ...previous,
+        copilotOutput:
+          "Copilot request failed. The mock API route may be unavailable.",
+      }));
+      pushLog(`Copilot call failed for ${providerLabel(state.providerId)}.`);
+    } finally {
+      setCopilotBusy(false);
+    }
   };
 
   const handleSaveSnapshot = () => {
@@ -516,9 +516,12 @@ export default function Home() {
         <aside className="panel enter-rise p-4 md:p-5">
           <h2 className="section-title">AI Copilot</h2>
           <p className="mt-1 text-xs leading-5 text-[var(--ink-muted)]">
-            Provider routing is ready now. API wiring comes next when we hook keys
-            and backend endpoints.
+            Mock backend mode is active. Provider selection is wired through an API
+            route now, and real provider adapters can be swapped in later.
           </p>
+          <div className="mt-2">
+            <span className="chip">Mock API active</span>
+          </div>
 
           <div className="mt-3 space-y-2">
             <label className="kicker">Provider</label>
@@ -568,8 +571,12 @@ export default function Home() {
               }))
             }
           />
-          <button className="btn mt-2 w-full" onClick={handleCopilotPass}>
-            Run Revision Pass
+          <button
+            className="btn mt-2 w-full disabled:cursor-not-allowed disabled:opacity-60"
+            onClick={handleCopilotPass}
+            disabled={copilotBusy}
+          >
+            {copilotBusy ? "Running..." : "Run Revision Pass"}
           </button>
 
           <div className="mt-3 rounded-xl border border-[var(--border)] bg-[#fffdf8] p-3">

@@ -11,6 +11,7 @@ Current MVP features:
 - Version Timeline with snapshot restore
 - Publish Packager outputs for tweet, thread, and newsletter format
 - Provider dropdown scaffold (`OpenAI`, `Anthropic`, `Gemini`, `xAI`, `Groq`, `Custom`)
+- Mock Copilot backend route at `POST /api/copilot` (provider-aware fake responses)
 - Local browser persistence (`localStorage`)
 
 ## Getting Started
@@ -26,8 +27,10 @@ Open [http://localhost:3000](http://localhost:3000).
 Main files:
 
 - `app/page.tsx` UI + client state
+- `app/api/copilot/route.ts` mock backend API route
 - `app/globals.css` visual system (colors, panels, typography, motion)
 - `lib/ai/providers.ts` provider list and lookup helper
+- `lib/ai/mock-copilot.ts` provider-aware mock revision logic
 
 ## Build
 
@@ -39,4 +42,4 @@ The explicit `--webpack` build is currently the most reliable option in restrict
 
 ## Next Iteration
 
-Planned next step is wiring real AI provider adapters and secure API-key handling so the provider dropdown calls live models.
+Planned next step is replacing the mock copilot route with real provider adapters and secure API-key handling.
