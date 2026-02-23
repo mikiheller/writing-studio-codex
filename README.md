@@ -12,6 +12,7 @@ Current MVP features:
 - Publish Packager outputs for tweet, thread, and newsletter format
 - Provider + model dropdowns (`OpenAI`, `Anthropic`, `Gemini`, `xAI`, `Groq`, `Custom`)
 - Adapter-routed mock Copilot backend at `POST /api/copilot`
+- Reusable voice profile presets with one-click guardrail injection
 - Local browser persistence (`localStorage`)
 
 ## Getting Started
@@ -31,6 +32,7 @@ Main files:
 - `app/globals.css` visual system (colors, panels, typography, motion)
 - `lib/ai/providers.ts` provider/model catalog + helper lookups
 - `lib/ai/mock-copilot.ts` provider adapter registry and mock revision logic
+- `lib/writing/voice-profiles.ts` reusable writing voice presets
 
 ## Build
 

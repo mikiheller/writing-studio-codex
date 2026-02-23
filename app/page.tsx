@@ -12,6 +12,11 @@ import {
   providerLabel,
   providerMode,
 } from "@/lib/ai/providers";
+import {
+  VOICE_PROFILES,
+  defaultVoiceProfileId,
+  voiceProfileById,
+} from "@/lib/writing/voice-profiles";
 
 type IdeaKind = "Tweet" | "Long Post" | "Short Story";
 
@@ -39,6 +44,7 @@ interface LogEntry {
 interface StudioState {
   providerId: string;
   modelId: string;
+  voiceProfileId: string;
   activeIdeaId: string | null;
   ideas: Idea[];
   draftTitle: string;
@@ -59,6 +65,7 @@ const STORAGE_KEY = "writer-studio-v1";
 const INITIAL_STATE: StudioState = {
   providerId: "openai",
   modelId: defaultModelId("openai"),
+  voiceProfileId: defaultVoiceProfileId(),
   activeIdeaId: null,
   ideas: [
     {
@@ -191,12 +198,18 @@ export default function Home() {
           isValidModelForProvider(hydratedProviderId, parsed.modelId)
             ? parsed.modelId
             : defaultModelId(hydratedProviderId);
+        const hydratedVoiceProfileId =
+          typeof parsed.voiceProfileId === "string" &&
+          voiceProfileById(parsed.voiceProfileId)
+            ? parsed.voiceProfileId
+            : defaultVoiceProfileId();
 
         setState((previous) => ({
           ...previous,
           ...parsed,
           providerId: hydratedProviderId,
           modelId: hydratedModelId,
+          voiceProfileId: hydratedVoiceProfileId,
           ideas: parsed.ideas?.length ? parsed.ideas : previous.ideas,
         }));
       }
@@ -230,6 +243,11 @@ export default function Home() {
   const selectedProvider = useMemo(
     () => providerById(state.providerId),
     [state.providerId]
+  );
+
+  const selectedVoiceProfile = useMemo(
+    () => voiceProfileById(state.voiceProfileId),
+    [state.voiceProfileId]
   );
 
   const availableModels = useMemo(
@@ -312,12 +330,39 @@ export default function Home() {
     pushLog(`Loaded idea into draft studio: "${idea.title}"`);
   };
 
+  const handleApplyVoiceProfile = () => {
+    const profile = voiceProfileById(state.voiceProfileId);
+    if (!profile) {
+      return;
+    }
+
+    const profileLine = `Voice profile (${profile.label}): ${profile.instructions}`;
+    if (state.styleGuardrails.includes(profileLine)) {
+      pushLog(`Voice profile ${profile.label} already present in guardrails.`);
+      return;
+    }
+
+    setState((previous) => ({
+      ...previous,
+      styleGuardrails: previous.styleGuardrails
+        ? `${profileLine}\n${previous.styleGuardrails}`
+        : profileLine,
+    }));
+    pushLog(`Applied voice profile: ${profile.label}.`);
+  };
+
   const handleCopilotPass = async () => {
     if (copilotBusy) {
       return;
     }
 
     setCopilotBusy(true);
+    const profileInstructions = selectedVoiceProfile
+      ? `Voice profile (${selectedVoiceProfile.label}): ${selectedVoiceProfile.instructions}`
+      : "";
+    const effectiveGuardrails = [profileInstructions, state.styleGuardrails]
+      .filter((entry) => entry.trim().length > 0)
+      .join("\n");
 
     try {
       const response = await fetch("/api/copilot", {
@@ -332,7 +377,7 @@ export default function Home() {
           prompt: state.copilotPrompt,
           title: state.draftTitle,
           content: state.draftContent,
-          styleGuardrails: state.styleGuardrails,
+          styleGuardrails: effectiveGuardrails,
         }),
       });
 
@@ -348,8 +393,9 @@ export default function Home() {
       }));
 
       const modeLabel = payload.isMock ? "mock" : "live";
+      const profileLabel = selectedVoiceProfile?.label ?? "No profile";
       pushLog(
-        `${state.copilotMode} pass ran (${modeLabel}) with ${payload.providerLabel} / ${payload.modelLabel}.`
+        `${state.copilotMode} pass ran (${modeLabel}) with ${payload.providerLabel} / ${payload.modelLabel} using "${profileLabel}".`
       );
     } catch {
       setState((previous) => ({
@@ -422,6 +468,9 @@ export default function Home() {
             <span className="chip">Words in draft: {wordCount}</span>
             <span className="chip">Snapshots: {state.snapshots.length}</span>
             <span className="chip">Current idea: {activeIdea?.kind ?? "None"}</span>
+            <span className="chip">
+              Voice profile: {selectedVoiceProfile?.label ?? "None"}
+            </span>
           </div>
         </div>
       </section>
@@ -546,6 +595,33 @@ export default function Home() {
                 }))
               }
             />
+            <div className="rounded-xl border border-[var(--border)] bg-[#fffdf8] p-3">
+              <p className="kicker">Voice Profile</p>
+              <div className="mt-2 grid gap-2 md:grid-cols-[1fr_auto]">
+                <select
+                  className="select text-sm"
+                  value={state.voiceProfileId}
+                  onChange={(event) =>
+                    setState((previous) => ({
+                      ...previous,
+                      voiceProfileId: event.target.value,
+                    }))
+                  }
+                >
+                  {VOICE_PROFILES.map((profile) => (
+                    <option key={profile.id} value={profile.id}>
+                      {profile.label}
+                    </option>
+                  ))}
+                </select>
+                <button className="btn btn-ghost" onClick={handleApplyVoiceProfile}>
+                  Apply to Guardrails
+                </button>
+              </div>
+              <p className="mt-2 text-xs leading-5 text-[var(--ink-muted)]">
+                {selectedVoiceProfile?.instructions ?? "No profile selected."}
+              </p>
+            </div>
           </div>
         </section>
 
