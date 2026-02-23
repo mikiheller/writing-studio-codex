@@ -1,0 +1,42 @@
+## Writer Studio
+
+Writer Studio is a focused drafting app for turning rough ideas into publish-ready writing with AI-assisted workflows.
+
+Current MVP features:
+
+- Idea Inbox (tweet/long-post/story capture)
+- Draft Studio (title, intent, long-form editor, style guardrails)
+- Parallel Brainstorm panel
+- AI Copilot revision passes (hook, stress-test, tighten voice)
+- Version Timeline with snapshot restore
+- Publish Packager outputs for tweet, thread, and newsletter format
+- Provider dropdown scaffold (`OpenAI`, `Anthropic`, `Gemini`, `xAI`, `Groq`, `Custom`)
+- Local browser persistence (`localStorage`)
+
+## Getting Started
+
+Run the development server:
+
+```bash
+npm run dev
+```
+
+Open [http://localhost:3000](http://localhost:3000).
+
+Main files:
+
+- `app/page.tsx` UI + client state
+- `app/globals.css` visual system (colors, panels, typography, motion)
+- `lib/ai/providers.ts` provider list and lookup helper
+
+## Build
+
+```bash
+npm run build -- --webpack
+```
+
+The explicit `--webpack` build is currently the most reliable option in restricted/sandboxed environments.
+
+## Next Iteration
+
+Planned next step is wiring real AI provider adapters and secure API-key handling so the provider dropdown calls live models.
